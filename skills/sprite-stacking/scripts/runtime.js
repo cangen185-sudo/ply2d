@@ -1073,7 +1073,7 @@ function applyOutlines(stage, {
 }
 
 // src/cache.ts
-function bakeSpanSprite(stage, anchorX, anchorY, baseDepth = 0) {
+function bakeSpanSprite(stage, anchorX, anchorY, baseDepth = 0, beforeOutlines) {
   const { aw, ah, buf32, zBuf, idBuf } = stage;
   const ax = Math.round(anchorX), ay = Math.round(anchorY);
   const full = !!stage._dirtyAll || stage.dirtyX0 === void 0;
@@ -1084,6 +1084,7 @@ function bakeSpanSprite(stage, anchorX, anchorY, baseDepth = 0) {
   const runsL = [];
   const pxL = [];
   const dzL = [];
+  const outlineL = [];
   let minDx = 1e9, minDy = 1e9, maxDx = -1e9, maxDy = -1e9;
   for (let y = y0; y <= y1; y++) {
     const row = y * aw;
@@ -1095,6 +1096,7 @@ function bakeSpanSprite(stage, anchorX, anchorY, baseDepth = 0) {
       while (x <= x1 && buf32[row + x] >>> 24 !== 0) {
         const i = row + x;
         pxL.push(buf32[i]);
+        outlineL.push(beforeOutlines && idBuf[i] === 0 && beforeOutlines[i] !== buf32[i] ? 1 : 0);
         let z = zBuf[i];
         if (idBuf[i] === 0 && z < -1e8) {
           let nz = -Infinity;
@@ -1125,6 +1127,7 @@ function bakeSpanSprite(stage, anchorX, anchorY, baseDepth = 0) {
     runs: wide ? new Int32Array(runsL) : new Int16Array(runsL),
     px: new Uint32Array(pxL),
     dz: new Float32Array(dzL),
+    outline: new Uint8Array(outlineL),
     minDx: rMinDx,
     minDy: rMinDy,
     maxDx: rMaxDx,
@@ -1157,9 +1160,10 @@ function createTurntableCache(renderFn, { steps = 72, size = 128, anchorX = size
       scratch.clear(0);
       const qAngle = bi * tau / steps;
       renderFn(scratch, qAngle, anchorX, anchorY);
+      const beforeOutlines = outline ? scratch.buf32.slice() : void 0;
       if (outline) applyOutlines(scratch, outlineOpts);
       scratch._dirtyAll = true;
-      sp = bakeSpanSprite(scratch, anchorX, anchorY, 0);
+      sp = bakeSpanSprite(scratch, anchorX, anchorY, 0, beforeOutlines);
       slots[bi] = sp;
       return sp;
     },

@@ -203,6 +203,8 @@ export interface SpanSprite {
   runs: Int16Array | Int32Array;
   px: Uint32Array;
   dz: Float32Array;
+  /** 1 for an outline pixel added by a turntable cache, which is drawn but not pickable. */
+  outline?: Uint8Array;
   minDx: number;
   minDy: number;
   maxDx: number;

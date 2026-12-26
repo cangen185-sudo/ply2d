@@ -181,6 +181,16 @@ function spriteDepthAt({ runCount, runs, dz, minDx, maxDx, minDy, maxDy }: SpanS
   return null;
 }
 
+function spriteOutlineAt({ runCount, runs, outline, minDx, maxDx, minDy, maxDy }: SpanSprite, dx: number, dy: number): boolean {
+  if (!outline || dx < minDx || dx > maxDx || dy < minDy || dy > maxDy) return false;
+  for (let r = 0, off = 0; r < runCount; r++) {
+    const x0 = runs[r * 3 + 1], len = runs[r * 3 + 2];
+    if (runs[r * 3] === dy && dx >= x0 && dx < x0 + len) return outline[off + dx - x0] === 1;
+    off += len;
+  }
+  return false;
+}
+
 export interface SceneOptions {
   background?: number;
   squash?: number;
@@ -245,7 +255,8 @@ export function createScene(aw: number, ah: number, opts: SceneOptions = {}): Sc
     for (const s of drawnSprites) {
       const dz = spriteDepthAt(s.sprite, x - s.x, y - s.y);
       if (dz === null || (spritesHaveDepth && !(s.depth + dz > topZ))) continue;
-      top = s.entity;
+      // An outline still occludes what is behind it, but is not pickable itself, as for live volumes.
+      top = spriteOutlineAt(s.sprite, x - s.x, y - s.y) ? null : s.entity;
       topZ = Math.fround(s.depth + dz);
     }
     return spritesHaveDepth && topZ !== z ? null : top;

@@ -16,7 +16,7 @@ import type {
  * Pack the non-transparent pixels of `stage` into tight contiguous horizontal spans
  * with relative depths so cached sprites still depth-interleave with other actors.
  */
-export function bakeSpanSprite(stage: Stage, anchorX: number, anchorY: number, baseDepth = 0): SpanSprite {
+export function bakeSpanSprite(stage: Stage, anchorX: number, anchorY: number, baseDepth = 0, beforeOutlines?: Uint32Array): SpanSprite {
   const { aw, ah, buf32, zBuf, idBuf } = stage;
   const ax = Math.round(anchorX), ay = Math.round(anchorY);
   const full = !!stage._dirtyAll || stage.dirtyX0 === undefined;
@@ -27,6 +27,7 @@ export function bakeSpanSprite(stage: Stage, anchorX: number, anchorY: number, b
   const runsL: number[] = [];
   const pxL: number[] = [];
   const dzL: number[] = [];
+  const outlineL: number[] = [];
   let minDx = 1e9, minDy = 1e9, maxDx = -1e9, maxDy = -1e9;
   for (let y = y0; y <= y1; y++) {
     const row = y * aw;
@@ -38,6 +39,8 @@ export function bakeSpanSprite(stage: Stage, anchorX: number, anchorY: number, b
       while (x <= x1 && (buf32[row + x] >>> 24) !== 0) {
         const i = row + x;
         pxL.push(buf32[i]);
+        // Recoloured by the pass with no ID: an outline, also over a shadow. Creases keep their ID.
+        outlineL.push(beforeOutlines && idBuf[i] === 0 && beforeOutlines[i] !== buf32[i] ? 1 : 0);
         let z = zBuf[i];
         if (idBuf[i] === 0 && z < -1e8) {
           let nz = -Infinity;
@@ -68,6 +71,7 @@ export function bakeSpanSprite(stage: Stage, anchorX: number, anchorY: number, b
     runs: wide ? new Int32Array(runsL) : new Int16Array(runsL),
     px: new Uint32Array(pxL),
     dz: new Float32Array(dzL),
+    outline: new Uint8Array(outlineL),
     minDx: rMinDx,
     minDy: rMinDy,
     maxDx: rMaxDx,
@@ -104,9 +108,11 @@ export function createTurntableCache(
       scratch.clear(0);
       const qAngle = (bi * tau) / steps;
       renderFn(scratch, qAngle, anchorX, anchorY);
+      // ponytail: outlines of a sprite blitted into another cache stay pickable; carry flags through blits if that matters.
+      const beforeOutlines = outline ? scratch.buf32.slice() : undefined;
       if (outline) applyOutlines(scratch, outlineOpts);
       scratch._dirtyAll = true;
-      sp = bakeSpanSprite(scratch, anchorX, anchorY, 0);
+      sp = bakeSpanSprite(scratch, anchorX, anchorY, 0, beforeOutlines);
       slots[bi] = sp;
       return sp;
     },
