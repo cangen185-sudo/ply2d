@@ -39,3 +39,27 @@ it("does not pick an outline or a cached pixel hidden by a live surface", () => 
   scene.render();
   expect(scene.pick(16, 16)?.id).toBe("front");
 });
+
+it("keeps colour-only cached pixels pickable and lets an outline hide the cached sprite behind it", () => {
+  for (const depth of [5, -2e8]) {
+    const flat = createTurntableCache((stage, _angle, x, y) => {
+      for (let dx = -2; dx <= 2; dx++) stage.setPixel(x + dx, y, packRgba(20, 210, 20), depth, 0);
+    }, { size: 16, outline: false });
+    const scene = createScene(32, 32, { outline: false, shadows: false });
+    scene.add({ id: "flat", cache: flat });
+    scene.render();
+    expect(scene.pick(16, 16)?.id).toBe("flat");
+    expect(scene.pick(18, 16)?.id).toBe("flat");
+  }
+  const cache = createTurntableCache((stage, _angle, x, y) => {
+    for (let dx = -3; dx <= 3; dx++) stage.setPixel(x + dx, y, packRgba(20, 210, 20), 0, 128);
+  }, { size: 16, outline: true });
+  const scene = createScene(32, 32, { outline: false, shadows: false });
+  scene.add({ id: "back", cache });
+  scene.add({ id: "front", cache, y: -2 });
+  scene.render();
+  // Row 15 is the front sprite's outline drawn over the back sprite's outline.
+  expect(scene.stage.buf32[15 * 32 + 16]).toBe(packRgba(22, 26, 32));
+  expect(scene.pick(16, 15)).toBeNull();
+  expect(scene.pick(16, 16)?.id).toBe("back");
+});

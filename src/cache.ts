@@ -1,5 +1,5 @@
 import { rotZXY } from "./math.js";
-import { applyOutlines, drawProjectedShadow, drawVolumeInverse, makeLight } from "./raster.js";
+import { applyOutlines, outlineMarksOf, resetOutlineMarks, drawProjectedShadow, drawVolumeInverse, makeLight } from "./raster.js";
 import { createStage } from "./stage.js";
 import type {
   Light,
@@ -24,6 +24,7 @@ export function bakeSpanSprite(stage: Stage, anchorX: number, anchorY: number, b
   const y0 = full ? 0 : Math.max(0, stage.dirtyY0);
   const x1 = full ? aw - 1 : Math.min(aw - 1, stage.dirtyX1);
   const y1 = full ? ah - 1 : Math.min(ah - 1, stage.dirtyY1);
+  const marks = outlineMarksOf(stage);
   const runsL: number[] = [];
   const pxL: number[] = [];
   const dzL: number[] = [];
@@ -41,7 +42,7 @@ export function bakeSpanSprite(stage: Stage, anchorX: number, anchorY: number, b
         pxL.push(buf32[i]);
         let z = zBuf[i];
         const outline = idBuf[i] === 0 && z < -1e8;
-        outlineL.push(outline ? 1 : 0);
+        outlineL.push(marks?.[i] ? 1 : 0);
         if (outline) {
           let nz = -Infinity;
           if (x > 0 && idBuf[i - 1] !== 0 && zBuf[i - 1] > nz) nz = zBuf[i - 1];
@@ -106,6 +107,7 @@ export function createTurntableCache(
       if (sp) { hits++; return sp; }
       misses++;
       scratch.clear(0);
+      resetOutlineMarks(scratch);
       const qAngle = (bi * tau) / steps;
       renderFn(scratch, qAngle, anchorX, anchorY);
       if (outline) applyOutlines(scratch, outlineOpts);

@@ -1031,6 +1031,13 @@ function drawProjectedShadow(stage, instances, {
   }
   if (stage.markDirty) stage.markDirty(sMinX, sMinY, sMaxX, sMaxY);
 }
+var outlineMarks = /* @__PURE__ */ new WeakMap();
+function outlineMarksOf(stage) {
+  return outlineMarks.get(stage);
+}
+function resetOutlineMarks(stage) {
+  outlineMarks.get(stage)?.fill(0);
+}
 function applyOutlines(stage, {
   outlineCol = packRgba(22, 26, 32),
   creaseCol = packRgba(34, 40, 48),
@@ -1039,6 +1046,8 @@ function applyOutlines(stage, {
   isSpread = false
 } = {}) {
   const { aw, ah, buf32, zBuf, idBuf } = stage;
+  let marks = outlineMarks.get(stage);
+  if (!marks) outlineMarks.set(stage, marks = new Uint8Array(aw * ah));
   const full = !!stage._dirtyAll || stage.dirtyX0 === void 0;
   if (!full && (stage.dirtyX0 > stage.dirtyX1 || stage.dirtyY0 > stage.dirtyY1)) return;
   const y0 = full ? 1 : Math.max(1, stage.dirtyY0 - 1);
@@ -1053,6 +1062,7 @@ function applyOutlines(stage, {
       if (id === 0) {
         if ((idBuf[i - 1] || idBuf[i + 1] || idBuf[i - aw] || idBuf[i + aw]) && buf32[i] !== outlineCol) {
           buf32[i] = outlineCol;
+          marks[i] = 1;
           if (x < oMinX) oMinX = x;
           if (x > oMaxX) oMaxX = x;
           if (y < oMinY) oMinY = y;
@@ -1081,6 +1091,7 @@ function bakeSpanSprite(stage, anchorX, anchorY, baseDepth = 0) {
   const y0 = full ? 0 : Math.max(0, stage.dirtyY0);
   const x1 = full ? aw - 1 : Math.min(aw - 1, stage.dirtyX1);
   const y1 = full ? ah - 1 : Math.min(ah - 1, stage.dirtyY1);
+  const marks = outlineMarksOf(stage);
   const runsL = [];
   const pxL = [];
   const dzL = [];
@@ -1098,7 +1109,7 @@ function bakeSpanSprite(stage, anchorX, anchorY, baseDepth = 0) {
         pxL.push(buf32[i]);
         let z = zBuf[i];
         const outline = idBuf[i] === 0 && z < -1e8;
-        outlineL.push(outline ? 1 : 0);
+        outlineL.push(marks?.[i] ? 1 : 0);
         if (outline) {
           let nz = -Infinity;
           if (x > 0 && idBuf[i - 1] !== 0 && zBuf[i - 1] > nz) nz = zBuf[i - 1];
@@ -1159,6 +1170,7 @@ function createTurntableCache(renderFn, { steps = 72, size = 128, anchorX = size
       }
       misses++;
       scratch.clear(0);
+      resetOutlineMarks(scratch);
       const qAngle = bi * tau / steps;
       renderFn(scratch, qAngle, anchorX, anchorY);
       if (outline) applyOutlines(scratch, outlineOpts);

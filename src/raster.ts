@@ -452,6 +452,18 @@ export function drawProjectedShadow(
   if (stage.markDirty) stage.markDirty(sMinX, sMinY, sMaxX, sMaxY);
 }
 
+const outlineMarks = new WeakMap<Stage, Uint8Array>();
+
+/** Outline pixels written by applyOutlines on this stage since the marks were last reset, or undefined. */
+export function outlineMarksOf(stage: Stage): Uint8Array | undefined {
+  return outlineMarks.get(stage);
+}
+
+/** Forget earlier outline marks, for a stage that is about to be redrawn. */
+export function resetOutlineMarks(stage: Stage): void {
+  outlineMarks.get(stage)?.fill(0);
+}
+
 export function applyOutlines(
   stage: Stage,
   {
@@ -463,6 +475,8 @@ export function applyOutlines(
   }: OutlineOptions = {},
 ): void {
   const { aw, ah, buf32, zBuf, idBuf } = stage;
+  let marks = outlineMarks.get(stage);
+  if (!marks) outlineMarks.set(stage, (marks = new Uint8Array(aw * ah)));
   const full = !!stage._dirtyAll || stage.dirtyX0 === undefined;
   if (!full && (stage.dirtyX0 > stage.dirtyX1 || stage.dirtyY0 > stage.dirtyY1)) return;
   const y0 = full ? 1 : Math.max(1, stage.dirtyY0 - 1);
@@ -477,6 +491,7 @@ export function applyOutlines(
       if (id === 0) {
         if ((idBuf[i - 1] || idBuf[i + 1] || idBuf[i - aw] || idBuf[i + aw]) && buf32[i] !== outlineCol) {
           buf32[i] = outlineCol;
+          marks[i] = 1;
           if (x < oMinX) oMinX = x;
           if (x > oMaxX) oMaxX = x;
           if (y < oMinY) oMinY = y;
