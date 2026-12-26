@@ -63,3 +63,15 @@ it("keeps colour-only cached pixels pickable and lets an outline hide the cached
   expect(scene.pick(16, 15)).toBeNull();
   expect(scene.pick(16, 16)?.id).toBe("back");
 });
+
+it("does not pick an outline painted over an opaque shadow", () => {
+  const cache = createTurntableCache((stage, _angle, x, y) => {
+    stage.setPixel(x - 1, y, packRgba(90, 90, 90), -1e9, 0);
+    stage.setPixel(x, y, packRgba(20, 210, 20), 1, 128);
+  }, { size: 8 });
+  const scene = createScene(32, 32, { outline: false, shadows: false });
+  scene.add({ id: "cached", cache });
+  scene.render();
+  expect(scene.pick(16, 16)?.id).toBe("cached");
+  expect(scene.pick(15, 16)).toBeNull();
+});

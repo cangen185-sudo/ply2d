@@ -1096,7 +1096,7 @@ function bakeSpanSprite(stage, anchorX, anchorY, baseDepth = 0, beforeOutlines) 
       while (x <= x1 && buf32[row + x] >>> 24 !== 0) {
         const i = row + x;
         pxL.push(buf32[i]);
-        outlineL.push(beforeOutlines && beforeOutlines[i] >>> 24 === 0 ? 1 : 0);
+        outlineL.push(beforeOutlines && idBuf[i] === 0 && beforeOutlines[i] !== buf32[i] ? 1 : 0);
         let z = zBuf[i];
         if (idBuf[i] === 0 && z < -1e8) {
           let nz = -Infinity;

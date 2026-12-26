@@ -39,8 +39,8 @@ export function bakeSpanSprite(stage: Stage, anchorX: number, anchorY: number, b
       while (x <= x1 && (buf32[row + x] >>> 24) !== 0) {
         const i = row + x;
         pxL.push(buf32[i]);
-        // Transparent before the outline pass and opaque after it: the pass drew this pixel.
-        outlineL.push(beforeOutlines && beforeOutlines[i] >>> 24 === 0 ? 1 : 0);
+        // Recoloured by the pass with no ID: an outline, also over a shadow. Creases keep their ID.
+        outlineL.push(beforeOutlines && idBuf[i] === 0 && beforeOutlines[i] !== buf32[i] ? 1 : 0);
         let z = zBuf[i];
         if (idBuf[i] === 0 && z < -1e8) {
           let nz = -Infinity;
