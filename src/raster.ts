@@ -113,7 +113,7 @@ function rasterSlicePlane(
   swayPow: number,
 ): void {
   const { aw, ah, buf32, zBuf, idBuf, emiBuf } = stage;
-  const outlineFlags = stage._outlineFlags;
+  const outlineCols = stage._outlines?.cols;
   const { voxId, vPal, vNorm, vMeta, palRgb, hasSpec, hasEmi } = vol;
   const { sinE, cosE } = light;
   const A11 = M[uCol], A12 = M[vCol];
@@ -270,7 +270,7 @@ function rasterSlicePlane(
           const sid = voxId[sBase + (uFp >> 16) * strideU + (vFp >> 16) * strideV];
           if (!sid) continue;
           zBuf[idx] = depth;
-          if (outlineFlags) outlineFlags[idx] = 0;
+          if (outlineCols) outlineCols[idx] = 0;
           buf32[idx] = celLut[vPal[sid] * 5 + flatBand];
           idBuf[idx] = fullId;
           emiBuf[idx] = 0;
@@ -281,7 +281,7 @@ function rasterSlicePlane(
           const sid = voxId[sBase + (uFp >> 16) * strideU + (vFp >> 16) * strideV];
           if (!sid) continue;
           zBuf[idx] = depth;
-          if (outlineFlags) outlineFlags[idx] = 0;
+          if (outlineCols) outlineCols[idx] = 0;
           const ni = sid * 3;
           const ndl = vNorm[ni] * llx + vNorm[ni + 1] * lly + vNorm[ni + 2] * llz;
           const band = ndl > 0.52 ? 3 : ndl > 0.12 ? 2 : ndl > -0.34 ? 1 : 0;
@@ -295,7 +295,7 @@ function rasterSlicePlane(
           const sid = voxId[sBase + (uFp >> 16) * strideU + (vFp >> 16) * strideV];
           if (!sid) continue;
           zBuf[idx] = depth;
-          if (outlineFlags) outlineFlags[idx] = 0;
+          if (outlineCols) outlineCols[idx] = 0;
           idBuf[idx] = fullId;
           const md = vMeta ? vMeta[sid] : 0;
           const pIdx = vPal[sid];
@@ -322,7 +322,6 @@ function rasterSlicePlane(
           }
           if (spec === 0) {
             buf32[idx] = celLut[pIdx * 5 + band];
-            if (outlineFlags) outlineFlags[idx] = 0;
           } else {
             const cel = band === 3 ? b3 : band === 2 ? b2 : band === 1 ? b1 : b0;
             const po = pIdx * 3;
@@ -330,7 +329,6 @@ function rasterSlicePlane(
             const gg = Math.min(255, Math.max(0, (palRgb[po + 1] * cel + spec * 0.98 + 0.5) | 0));
             const bb = Math.min(255, Math.max(0, (palRgb[po + 2] * cel + spec * 1.02 + 0.5) | 0));
             buf32[idx] = (0xff000000 | (bb << 16) | (gg << 8) | rr) >>> 0;
-            if (outlineFlags) outlineFlags[idx] = 0;
           }
           emiBuf[idx] = 0;
         }
@@ -340,7 +338,7 @@ function rasterSlicePlane(
           const sid = voxId[sBase + (uFp >> 16) * strideU + (vFp >> 16) * strideV];
           if (!sid) continue;
           zBuf[idx] = depth;
-          if (outlineFlags) outlineFlags[idx] = 0;
+          if (outlineCols) outlineCols[idx] = 0;
           idBuf[idx] = fullId;
           const po = vPal[sid] * 3;
           let nx = 0, ny = 0, nz = 1;
@@ -351,7 +349,6 @@ function rasterSlicePlane(
           const md = vMeta ? vMeta[sid] : 0;
           const ev = (md >> 2) & 1;
           buf32[idx] = shadeFn(palRgb[po], palRgb[po + 1], palRgb[po + 2], wnx, wny, wnz, md & 3, ev, light);
-          if (outlineFlags) outlineFlags[idx] = 0;
           emiBuf[idx] = ev;
         }
       }
@@ -461,50 +458,25 @@ export function drawProjectedShadow(
   if (stage.markDirty) stage.markDirty(sMinX, sMinY, sMaxX, sMaxY);
 }
 
-interface OutlineMarks {
-  flags: Uint8Array;
-  /** Write count of each pixel when applyOutlines marked it. */
-  /** Colour and depth of each pixel when applyOutlines marked it, to notice direct buffer writes. */
-  cols: Uint32Array;
-  depths: Float32Array;
-  /** Counts writes to each pixel since the marks were created, to notice later overwrites. */
-}
-const outlineMarks = new WeakMap<Stage, OutlineMarks>();
-
-/** Outline pixels written by applyOutlines on this stage since the marks were last reset, or undefined. */
-export function outlineMarksOf(stage: Stage): Uint8Array | undefined {
-  return outlineMarks.get(stage)?.flags;
-}
-
-/**
- * Record that pixel i was drawn, so an outline mark left there earlier no longer counts.
- * Call after every write to a stage pixel outside clear, clearFull and applyOutlines.
- */
+/** Zero is transparent, so it can never be the colour of a baked pixel. */
 export function noteOutlineWrite(stage: Stage, i: number): void {
-  const flags = stage._outlineFlags;
-  if (flags) flags[i] = 0;
+  if (stage._outlines) stage._outlines.cols[i] = 0;
 }
 
-/** Per-pixel write counts of a stage, or undefined while nothing has outlined it. Look it up once per draw. */
-export function outlineFlagsOf(stage: Stage): Uint8Array | undefined {
-  return stage._outlineFlags;
-}
-
-/**
- * Whether pixel i is still an outline written by applyOutlines. A mark goes stale when anything
- * draws over that pixel afterwards without clearing the stage, even in the same colour. Writes
- * through the drawing API are counted; direct writes to the stage buffers are caught because the
- * pixel no longer has id 0 or the colour and depth it had when it was marked.
- */
+/** The snapshot also catches direct changes to the stage buffers. */
 export function isOutlinePixel(stage: Stage, i: number): boolean {
-  const m = outlineMarks.get(stage);
-  return !!m && m.flags[i] === 1 &&
-    stage.idBuf[i] === 0 && stage.buf32[i] === m.cols[i] && stage.zBuf[i] === m.depths[i];
+  const m = stage._outlines;
+  return !!m && m.cols[i] !== 0 && stage.idBuf[i] === 0 &&
+    stage.buf32[i] === m.cols[i] && stage.zBuf[i] === m.depths[i];
 }
 
-/** Forget earlier outline marks, for a stage that is about to be redrawn. */
 export function resetOutlineMarks(stage: Stage): void {
-  outlineMarks.get(stage)?.flags.fill(0);
+  const m = stage._outlines;
+  if (!m || m.x1 < m.x0) return;
+  m.cols.fill(0, m.y0 * stage.aw + m.x0, m.y1 * stage.aw + m.x1 + 1);
+  m.x0 = stage.aw;
+  m.y0 = stage.ah;
+  m.x1 = m.y1 = -1;
 }
 
 export function applyOutlines(
@@ -520,11 +492,10 @@ export function applyOutlines(
   const { aw, ah, buf32, zBuf, idBuf } = stage;
   const full = !!stage._dirtyAll || stage.dirtyX0 === undefined;
   if (!full && (stage.dirtyX0 > stage.dirtyX1 || stage.dirtyY0 > stage.dirtyY1)) return;
-  let marks = outlineMarks.get(stage);
-  if (!marks) {
-    outlineMarks.set(stage, (marks = { flags: new Uint8Array(aw * ah), cols: new Uint32Array(aw * ah), depths: new Float32Array(aw * ah) }));
-  }
-  stage._outlineFlags = marks.flags;
+  const marks = stage._outlines ??= {
+    cols: new Uint32Array(aw * ah), depths: new Float32Array(aw * ah),
+    x0: aw, y0: ah, x1: -1, y1: -1,
+  };
   const y0 = full ? 1 : Math.max(1, stage.dirtyY0 - 1);
   const y1 = full ? ah - 2 : Math.min(ah - 2, stage.dirtyY1 + 1);
   const x0 = full ? 1 : Math.max(1, stage.dirtyX0 - 1);
@@ -537,7 +508,6 @@ export function applyOutlines(
       if (id === 0) {
         if ((idBuf[i - 1] || idBuf[i + 1] || idBuf[i - aw] || idBuf[i + aw]) && buf32[i] !== outlineCol) {
           buf32[i] = outlineCol;
-          marks.flags[i] = 1;
           marks.cols[i] = buf32[i];
           marks.depths[i] = zBuf[i];
           if (x < oMinX) oMinX = x;
@@ -561,7 +531,13 @@ export function applyOutlines(
       }
     }
   }
-  if (oMaxX >= oMinX && stage.markDirty) stage.markDirty(oMinX, oMinY, oMaxX, oMaxY);
+  if (oMaxX >= oMinX) {
+    marks.x0 = Math.min(marks.x0, oMinX);
+    marks.y0 = Math.min(marks.y0, oMinY);
+    marks.x1 = Math.max(marks.x1, oMaxX);
+    marks.y1 = Math.max(marks.y1, oMaxY);
+    if (stage.markDirty) stage.markDirty(oMinX, oMinY, oMaxX, oMaxY);
+  }
 }
 
 /**
@@ -608,9 +584,7 @@ export function drawDecal(
       const i = row + sx;
       if (depth > zBuf[i]) {
         zBuf[i] = depth;
-        noteOutlineWrite(stage, i);
         buf32[i] = col;
-        noteOutlineWrite(stage, i);
         idBuf[i] = rawId;
         noteOutlineWrite(stage, i);
         emiBuf[i] = 0;

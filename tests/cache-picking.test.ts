@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { blitCachedSprite, createTurntableCache } from "../src/cache.js";
-import { createVolume, packRgba } from "../src/index.js";
+import { applyOutlines, createVolume, packRgba } from "../src/index.js";
 import { createScene } from "../src/scene.js";
 
 it("picks each instance of a cached pose and forgets it on the next frame", () => {
@@ -67,7 +67,6 @@ it("keeps colour-only cached pixels pickable and lets an outline hide the cached
 it("picks a solid pixel drawn over an outline before the stage is baked", async () => {
   const { bakeSpanSprite } = await import("../src/cache.js");
   const { createStage } = await import("../src/stage.js");
-  const { applyOutlines } = await import("../src/raster.js");
   const solid = packRgba(20, 210, 20);
   const scratch = createStage(16, 16);
   scratch.clearFull(0);
@@ -89,7 +88,6 @@ it("picks a solid pixel drawn over an outline before the stage is baked", async 
 it("picks pixels drawn over an outline in the outline colour itself", async () => {
   const { bakeSpanSprite } = await import("../src/cache.js");
   const { createStage } = await import("../src/stage.js");
-  const { applyOutlines } = await import("../src/raster.js");
   const solid = packRgba(20, 210, 20);
   const black = packRgba(0, 0, 0);
   const scratch = createStage(16, 16);
@@ -110,10 +108,33 @@ it("picks pixels drawn over an outline in the outline colour itself", async () =
   expect(scene.pick(16, 16)?.id).toBe("baked");
 });
 
+it.each([
+  { clipped: false, ignoreZ: true },
+  { clipped: true, ignoreZ: true },
+  { clipped: false, ignoreZ: false },
+  { clipped: true, ignoreZ: false },
+])("picks a same-colour cached blit over an outline (clipped=$clipped, ignoreZ=$ignoreZ)", ({ clipped, ignoreZ }) => {
+  const black = packRgba(0, 0, 0);
+  const solid = createTurntableCache((stage, _angle, x, y) => {
+    for (let dx = 0; dx < 4; dx++) stage.setPixel(x + dx, y, black, 1);
+  }, { size: 8, outline: false }).get(0);
+  const cache = createTurntableCache((stage, _angle, x, y) => {
+    stage.setPixel(x, y, packRgba(20, 210, 20), 1, 128);
+    stage.setPixel(x + 1, y, packRgba(220, 30, 30), 1);
+    applyOutlines(stage, { outlineCol: black });
+    // 1 + EPSILON wins the depth test but rounds back to 1 in the Float32 buffer.
+    blitCachedSprite(stage, solid, x + 1, y, ignoreZ ? 0 : Number.EPSILON, { ignoreZ });
+  }, { size: clipped ? 8 : 16, outline: false });
+  const scene = createScene(32, 32, { outline: false, shadows: false });
+  const actor = scene.add({ id: "baked", cache });
+  scene.render();
+  expect(scene.pick(17, 16)).toBe(actor);
+  expect(scene.pick(15, 16)).toBeNull();
+});
+
 it("picks a pixel overwritten by direct writes to the stage buffers", async () => {
   const { bakeSpanSprite } = await import("../src/cache.js");
   const { createStage } = await import("../src/stage.js");
-  const { applyOutlines } = await import("../src/raster.js");
   const solid = packRgba(20, 210, 20);
   const red = packRgba(220, 30, 30);
   const scratch = createStage(16, 16);

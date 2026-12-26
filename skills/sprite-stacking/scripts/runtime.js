@@ -169,7 +169,7 @@ function makeLight(keyDir = [-0.52, -0.4, 0.75], squash = 0.68, { ambient = 1, e
 }
 function rasterSlicePlane(stage, vol, M, bx, by, bz, partId, originX, originY, squash, lift, light, shadeFn, uCol, vCol, sCol, sLen, sStep, strideU, strideV, strideS, boundsArr, nonEmptyArr, isSpread, spreadZ0, sliceSpread, hasSway, swayX, swayY, swayPow) {
   const { aw, ah, buf32, zBuf, idBuf, emiBuf } = stage;
-  const outlineFlags = stage._outlineFlags;
+  const outlineCols = stage._outlines?.cols;
   const { voxId, vPal, vNorm, vMeta, palRgb, hasSpec, hasEmi } = vol;
   const { sinE, cosE } = light;
   const A11 = M[uCol], A12 = M[vCol];
@@ -313,7 +313,7 @@ function rasterSlicePlane(stage, vol, M, bx, by, bz, partId, originX, originY, s
           const sid = voxId[sBase + (uFp >> 16) * strideU + (vFp >> 16) * strideV];
           if (!sid) continue;
           zBuf[idx] = depth;
-          if (outlineFlags) outlineFlags[idx] = 0;
+          if (outlineCols) outlineCols[idx] = 0;
           buf32[idx] = celLut[vPal[sid] * 5 + flatBand];
           idBuf[idx] = fullId;
           emiBuf[idx] = 0;
@@ -324,7 +324,7 @@ function rasterSlicePlane(stage, vol, M, bx, by, bz, partId, originX, originY, s
           const sid = voxId[sBase + (uFp >> 16) * strideU + (vFp >> 16) * strideV];
           if (!sid) continue;
           zBuf[idx] = depth;
-          if (outlineFlags) outlineFlags[idx] = 0;
+          if (outlineCols) outlineCols[idx] = 0;
           const ni = sid * 3;
           const ndl = vNorm[ni] * llx + vNorm[ni + 1] * lly + vNorm[ni + 2] * llz;
           const band = ndl > 0.52 ? 3 : ndl > 0.12 ? 2 : ndl > -0.34 ? 1 : 0;
@@ -338,7 +338,7 @@ function rasterSlicePlane(stage, vol, M, bx, by, bz, partId, originX, originY, s
           const sid = voxId[sBase + (uFp >> 16) * strideU + (vFp >> 16) * strideV];
           if (!sid) continue;
           zBuf[idx] = depth;
-          if (outlineFlags) outlineFlags[idx] = 0;
+          if (outlineCols) outlineCols[idx] = 0;
           idBuf[idx] = fullId;
           const md = vMeta ? vMeta[sid] : 0;
           const pIdx = vPal[sid];
@@ -365,7 +365,6 @@ function rasterSlicePlane(stage, vol, M, bx, by, bz, partId, originX, originY, s
           }
           if (spec === 0) {
             buf32[idx] = celLut[pIdx * 5 + band];
-            if (outlineFlags) outlineFlags[idx] = 0;
           } else {
             const cel = band === 3 ? b3 : band === 2 ? b2 : band === 1 ? b1 : b0;
             const po = pIdx * 3;
@@ -373,7 +372,6 @@ function rasterSlicePlane(stage, vol, M, bx, by, bz, partId, originX, originY, s
             const gg = Math.min(255, Math.max(0, palRgb[po + 1] * cel + spec * 0.98 + 0.5 | 0));
             const bb = Math.min(255, Math.max(0, palRgb[po + 2] * cel + spec * 1.02 + 0.5 | 0));
             buf32[idx] = (4278190080 | bb << 16 | gg << 8 | rr) >>> 0;
-            if (outlineFlags) outlineFlags[idx] = 0;
           }
           emiBuf[idx] = 0;
         }
@@ -383,7 +381,7 @@ function rasterSlicePlane(stage, vol, M, bx, by, bz, partId, originX, originY, s
           const sid = voxId[sBase + (uFp >> 16) * strideU + (vFp >> 16) * strideV];
           if (!sid) continue;
           zBuf[idx] = depth;
-          if (outlineFlags) outlineFlags[idx] = 0;
+          if (outlineCols) outlineCols[idx] = 0;
           idBuf[idx] = fullId;
           const po = vPal[sid] * 3;
           let nx = 0, ny = 0, nz = 1;
@@ -399,7 +397,6 @@ function rasterSlicePlane(stage, vol, M, bx, by, bz, partId, originX, originY, s
           const md = vMeta ? vMeta[sid] : 0;
           const ev = md >> 2 & 1;
           buf32[idx] = shadeFn(palRgb[po], palRgb[po + 1], palRgb[po + 2], wnx, wny, wnz, md & 3, ev, light);
-          if (outlineFlags) outlineFlags[idx] = 0;
           emiBuf[idx] = ev;
         }
       }
@@ -593,17 +590,20 @@ function drawProjectedShadow(stage, instances, {
   }
   if (stage.markDirty) stage.markDirty(sMinX, sMinY, sMaxX, sMaxY);
 }
-var outlineMarks = /* @__PURE__ */ new WeakMap();
 function noteOutlineWrite(stage, i) {
-  const flags = stage._outlineFlags;
-  if (flags) flags[i] = 0;
+  if (stage._outlines) stage._outlines.cols[i] = 0;
 }
 function isOutlinePixel(stage, i) {
-  const m = outlineMarks.get(stage);
-  return !!m && m.flags[i] === 1 && stage.idBuf[i] === 0 && stage.buf32[i] === m.cols[i] && stage.zBuf[i] === m.depths[i];
+  const m = stage._outlines;
+  return !!m && m.cols[i] !== 0 && stage.idBuf[i] === 0 && stage.buf32[i] === m.cols[i] && stage.zBuf[i] === m.depths[i];
 }
 function resetOutlineMarks(stage) {
-  outlineMarks.get(stage)?.flags.fill(0);
+  const m = stage._outlines;
+  if (!m || m.x1 < m.x0) return;
+  m.cols.fill(0, m.y0 * stage.aw + m.x0, m.y1 * stage.aw + m.x1 + 1);
+  m.x0 = stage.aw;
+  m.y0 = stage.ah;
+  m.x1 = m.y1 = -1;
 }
 function applyOutlines(stage, {
   outlineCol = packRgba(22, 26, 32),
@@ -615,11 +615,14 @@ function applyOutlines(stage, {
   const { aw, ah, buf32, zBuf, idBuf } = stage;
   const full = !!stage._dirtyAll || stage.dirtyX0 === void 0;
   if (!full && (stage.dirtyX0 > stage.dirtyX1 || stage.dirtyY0 > stage.dirtyY1)) return;
-  let marks = outlineMarks.get(stage);
-  if (!marks) {
-    outlineMarks.set(stage, marks = { flags: new Uint8Array(aw * ah), cols: new Uint32Array(aw * ah), depths: new Float32Array(aw * ah) });
-  }
-  stage._outlineFlags = marks.flags;
+  const marks = stage._outlines ??= {
+    cols: new Uint32Array(aw * ah),
+    depths: new Float32Array(aw * ah),
+    x0: aw,
+    y0: ah,
+    x1: -1,
+    y1: -1
+  };
   const y0 = full ? 1 : Math.max(1, stage.dirtyY0 - 1);
   const y1 = full ? ah - 2 : Math.min(ah - 2, stage.dirtyY1 + 1);
   const x0 = full ? 1 : Math.max(1, stage.dirtyX0 - 1);
@@ -632,7 +635,6 @@ function applyOutlines(stage, {
       if (id === 0) {
         if ((idBuf[i - 1] || idBuf[i + 1] || idBuf[i - aw] || idBuf[i + aw]) && buf32[i] !== outlineCol) {
           buf32[i] = outlineCol;
-          marks.flags[i] = 1;
           marks.cols[i] = buf32[i];
           marks.depths[i] = zBuf[i];
           if (x < oMinX) oMinX = x;
@@ -653,7 +655,13 @@ function applyOutlines(stage, {
       }
     }
   }
-  if (oMaxX >= oMinX && stage.markDirty) stage.markDirty(oMinX, oMinY, oMaxX, oMaxY);
+  if (oMaxX >= oMinX) {
+    marks.x0 = Math.min(marks.x0, oMinX);
+    marks.y0 = Math.min(marks.y0, oMinY);
+    marks.x1 = Math.max(marks.x1, oMaxX);
+    marks.y1 = Math.max(marks.y1, oMaxY);
+    if (stage.markDirty) stage.markDirty(oMinX, oMinY, oMaxX, oMaxY);
+  }
 }
 
 // src/stage.ts
@@ -734,9 +742,7 @@ function createStage(aw, ah) {
       const i = iy * aw + ix;
       if (!(depth > zBuf[i])) return false;
       zBuf[i] = depth;
-      noteOutlineWrite(stage, i);
       buf32[i] = col >>> 0;
-      noteOutlineWrite(stage, i);
       idBuf[i] = rawId;
       noteOutlineWrite(stage, i);
       emiBuf[i] = emissive ? 1 : 0;
@@ -1195,7 +1201,6 @@ function createTurntableCache(renderFn, { steps = 72, size = 128, anchorX = size
       }
       misses++;
       scratch.clear(0);
-      resetOutlineMarks(scratch);
       const qAngle = bi * tau / steps;
       renderFn(scratch, qAngle, anchorX, anchorY);
       if (outline) applyOutlines(scratch, outlineOpts);
@@ -1220,38 +1225,34 @@ function blitCachedSprite(stage, sp, x, y, baseDepth = 0, { ignoreZ = false } = 
   const bx0 = cx + sp.minDx, by0 = cy + sp.minDy, bx1 = cx + sp.maxDx, by1 = cy + sp.maxDy;
   if (sp.runCount === 0 || !(bx1 >= 0 && by1 >= 0 && bx0 < aw && by0 < ah)) return;
   const { runCount, runs, px, dz } = sp;
-  const inside = bx0 >= 0 && by0 >= 0 && bx1 < aw && by1 < ah;
+  const marks = stage._outlines;
+  const outlineCols = marks && bx1 >= marks.x0 && bx0 <= marks.x1 && by1 >= marks.y0 && by0 <= marks.y1 ? marks.cols : void 0;
+  const fast = !outlineCols && bx0 >= 0 && by0 >= 0 && bx1 < aw && by1 < ah;
+  const origin = cy * aw + cx;
   let off = 0;
-  if (inside && ignoreZ) {
-    for (let r = 0; r < runCount; r++) {
-      const ro = r * 3;
-      const dst = (cy + runs[ro]) * aw + cx + runs[ro + 1];
+  if (fast && ignoreZ) {
+    for (let ro = 0; ro < runCount * 3; ro += 3) {
+      const dst = origin + runs[ro] * aw + runs[ro + 1];
       const len = runs[ro + 2];
-      for (let k = 0; k < len; k++) {
-        buf32[dst + k] = px[off + k];
-      }
+      for (let k = 0; k < len; k++) buf32[dst + k] = px[off + k];
       off += len;
     }
-  } else if (inside) {
-    for (let r = 0; r < runCount; r++) {
-      const ro = r * 3;
-      const dst = (cy + runs[ro]) * aw + cx + runs[ro + 1];
-      const len = runs[ro + 2];
-      for (let k = 0; k < len; k++) {
-        const d = baseDepth + dz[off + k];
-        const di = dst + k;
+  } else if (fast) {
+    for (let ro = 0; ro < runCount * 3; ro += 3) {
+      const dst = origin + runs[ro] * aw + runs[ro + 1];
+      const end = off + runs[ro + 2];
+      for (let di = dst; off < end; off++, di++) {
+        const d = baseDepth + dz[off];
         if (d > zBuf[di]) {
           zBuf[di] = d;
-          buf32[di] = px[off + k];
+          buf32[di] = px[off];
           idBuf[di] = 0;
           emiBuf[di] = 0;
         }
       }
-      off += len;
     }
   } else {
-    for (let r = 0; r < runCount; r++) {
-      const ro = r * 3;
+    for (let ro = 0; ro < runCount * 3; ro += 3) {
       const py = cy + runs[ro], len = runs[ro + 2];
       if (py >= 0 && py < ah) {
         const xs = cx + runs[ro + 1];
@@ -1259,9 +1260,8 @@ function blitCachedSprite(stage, sp, x, y, baseDepth = 0, { ignoreZ = false } = 
         const k1 = xs + len > aw ? aw - xs : len;
         const row = py * aw + xs;
         if (ignoreZ) {
-          for (let k = k0; k < k1; k++) {
-            buf32[row + k] = px[off + k];
-          }
+          for (let k = k0; k < k1; k++) buf32[row + k] = px[off + k];
+          if (outlineCols && k0 < k1) outlineCols.fill(0, row + k0, row + k1);
         } else {
           for (let k = k0; k < k1; k++) {
             const d = baseDepth + dz[off + k];
@@ -1271,6 +1271,7 @@ function blitCachedSprite(stage, sp, x, y, baseDepth = 0, { ignoreZ = false } = 
               buf32[di] = px[off + k];
               idBuf[di] = 0;
               emiBuf[di] = 0;
+              if (outlineCols) outlineCols[di] = 0;
             }
           }
         }
