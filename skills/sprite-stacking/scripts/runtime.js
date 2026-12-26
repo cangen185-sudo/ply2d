@@ -600,13 +600,18 @@ function drawProjectedShadow(stage, instances, {
   if (stage.markDirty) stage.markDirty(sMinX, sMinY, sMaxX, sMaxY);
 }
 var outlineMarks = /* @__PURE__ */ new WeakMap();
+var lastStage;
+var lastWrites;
 function noteOutlineWrite(stage, i) {
-  const m = outlineMarks.get(stage);
-  if (m) m.writes[i]++;
+  if (stage !== lastStage) {
+    lastStage = stage;
+    lastWrites = outlineMarks.get(stage)?.writes;
+  }
+  if (lastWrites) lastWrites[i]++;
 }
 function isOutlinePixel(stage, i) {
   const m = outlineMarks.get(stage);
-  return !!m && m.flags[i] === 1 && m.stamps[i] === m.writes[i];
+  return !!m && m.flags[i] === 1 && m.stamps[i] === m.writes[i] && stage.idBuf[i] === 0 && stage.buf32[i] === m.cols[i] && stage.zBuf[i] === m.depths[i];
 }
 function resetOutlineMarks(stage) {
   outlineMarks.get(stage)?.flags.fill(0);
@@ -620,7 +625,8 @@ function applyOutlines(stage, {
 } = {}) {
   const { aw, ah, buf32, zBuf, idBuf } = stage;
   let marks = outlineMarks.get(stage);
-  if (!marks) outlineMarks.set(stage, marks = { flags: new Uint8Array(aw * ah), stamps: new Uint32Array(aw * ah), writes: new Uint32Array(aw * ah) });
+  if (!marks) outlineMarks.set(stage, marks = { flags: new Uint8Array(aw * ah), stamps: new Uint32Array(aw * ah), cols: new Uint32Array(aw * ah), depths: new Float32Array(aw * ah), writes: new Uint32Array(aw * ah) });
+  if (stage === lastStage) lastWrites = marks.writes;
   const full = !!stage._dirtyAll || stage.dirtyX0 === void 0;
   if (!full && (stage.dirtyX0 > stage.dirtyX1 || stage.dirtyY0 > stage.dirtyY1)) return;
   const y0 = full ? 1 : Math.max(1, stage.dirtyY0 - 1);
@@ -637,6 +643,8 @@ function applyOutlines(stage, {
           buf32[i] = outlineCol;
           marks.flags[i] = 1;
           marks.stamps[i] = marks.writes[i];
+          marks.cols[i] = buf32[i];
+          marks.depths[i] = zBuf[i];
           if (x < oMinX) oMinX = x;
           if (x > oMaxX) oMaxX = x;
           if (y < oMinY) oMinY = y;

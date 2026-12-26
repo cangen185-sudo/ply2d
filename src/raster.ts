@@ -471,6 +471,9 @@ interface OutlineMarks {
   flags: Uint8Array;
   /** Write count of each pixel when applyOutlines marked it. */
   stamps: Uint32Array;
+  /** Colour and depth of each pixel when applyOutlines marked it, to notice direct buffer writes. */
+  cols: Uint32Array;
+  depths: Float32Array;
   /** Counts writes to each pixel since the marks were created, to notice later overwrites. */
   writes: Uint32Array;
 }
@@ -485,18 +488,31 @@ export function outlineMarksOf(stage: Stage): Uint8Array | undefined {
  * Record that pixel i was drawn, so an outline mark left there earlier no longer counts.
  * Call after every write to a stage pixel outside clear, clearFull and applyOutlines.
  */
+let lastStage: Stage | undefined;
+let lastWrites: Uint32Array | undefined;
 export function noteOutlineWrite(stage: Stage, i: number): void {
-  const m = outlineMarks.get(stage);
-  if (m) m.writes[i]++;
+  if (stage !== lastStage) {
+    lastStage = stage;
+    lastWrites = outlineMarks.get(stage)?.writes;
+  }
+  if (lastWrites) lastWrites[i]++;
+}
+
+/** Per-pixel write counts of a stage, or undefined while nothing has outlined it. Look it up once per draw. */
+export function outlineWritesOf(stage: Stage): Uint32Array | undefined {
+  return outlineMarks.get(stage)?.writes;
 }
 
 /**
  * Whether pixel i is still an outline written by applyOutlines. A mark goes stale when anything
- * draws over that pixel afterwards without clearing the stage, even in the same colour.
+ * draws over that pixel afterwards without clearing the stage, even in the same colour. Writes
+ * through the drawing API are counted; direct writes to the stage buffers are caught because the
+ * pixel no longer has id 0 or the colour and depth it had when it was marked.
  */
 export function isOutlinePixel(stage: Stage, i: number): boolean {
   const m = outlineMarks.get(stage);
-  return !!m && m.flags[i] === 1 && m.stamps[i] === m.writes[i];
+  return !!m && m.flags[i] === 1 && m.stamps[i] === m.writes[i] &&
+    stage.idBuf[i] === 0 && stage.buf32[i] === m.cols[i] && stage.zBuf[i] === m.depths[i];
 }
 
 /** Forget earlier outline marks, for a stage that is about to be redrawn. */
@@ -516,7 +532,8 @@ export function applyOutlines(
 ): void {
   const { aw, ah, buf32, zBuf, idBuf } = stage;
   let marks = outlineMarks.get(stage);
-  if (!marks) outlineMarks.set(stage, (marks = { flags: new Uint8Array(aw * ah), stamps: new Uint32Array(aw * ah), writes: new Uint32Array(aw * ah) }));
+  if (!marks) outlineMarks.set(stage, (marks = { flags: new Uint8Array(aw * ah), stamps: new Uint32Array(aw * ah), cols: new Uint32Array(aw * ah), depths: new Float32Array(aw * ah), writes: new Uint32Array(aw * ah) }));
+  if (stage === lastStage) lastWrites = marks.writes;
   const full = !!stage._dirtyAll || stage.dirtyX0 === undefined;
   if (!full && (stage.dirtyX0 > stage.dirtyX1 || stage.dirtyY0 > stage.dirtyY1)) return;
   const y0 = full ? 1 : Math.max(1, stage.dirtyY0 - 1);
@@ -533,6 +550,8 @@ export function applyOutlines(
           buf32[i] = outlineCol;
           marks.flags[i] = 1;
           marks.stamps[i] = marks.writes[i];
+          marks.cols[i] = buf32[i];
+          marks.depths[i] = zBuf[i];
           if (x < oMinX) oMinX = x;
           if (x > oMaxX) oMaxX = x;
           if (y < oMinY) oMinY = y;
