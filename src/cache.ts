@@ -1,5 +1,5 @@
 import { rotZXY } from "./math.js";
-import { applyOutlines, isOutlinePixel, outlineWritesOf, resetOutlineMarks, drawProjectedShadow, drawVolumeInverse, makeLight } from "./raster.js";
+import { applyOutlines, isOutlinePixel, outlineFlagsOf, resetOutlineMarks, drawProjectedShadow, drawVolumeInverse, makeLight } from "./raster.js";
 import { createStage } from "./stage.js";
 import type {
   Light,
@@ -143,13 +143,13 @@ export function blitCachedSprite(
   const { runCount, runs, px, dz } = sp;
   const inside = bx0 >= 0 && by0 >= 0 && bx1 < aw && by1 < ah;
   let off = 0;
-  const outlineWrites = outlineWritesOf(stage);
+  const outlineFlags = outlineFlagsOf(stage);
   if (inside && ignoreZ) {
     for (let r = 0; r < runCount; r++) {
       const ro = r * 3;
       const dst = (cy + runs[ro]) * aw + cx + runs[ro + 1];
       const len = runs[ro + 2];
-      for (let k = 0; k < len; k++) { buf32[dst + k] = px[off + k];         if (outlineWrites) outlineWrites[dst + k]++; }
+      for (let k = 0; k < len; k++) { buf32[dst + k] = px[off + k];         if (outlineFlags) outlineFlags[dst + k] = 0; }
       off += len;
     }
   } else if (inside) {
@@ -160,7 +160,7 @@ export function blitCachedSprite(
       for (let k = 0; k < len; k++) {
         const d = baseDepth + dz[off + k];
         const di = dst + k;
-        if (d > zBuf[di]) { zBuf[di] = d; buf32[di] = px[off + k]; idBuf[di] = 0; emiBuf[di] = 0; if (outlineWrites) outlineWrites[di]++; }
+        if (d > zBuf[di]) { zBuf[di] = d; buf32[di] = px[off + k]; idBuf[di] = 0; emiBuf[di] = 0; if (outlineFlags) outlineFlags[di] = 0; }
       }
       off += len;
     }
@@ -174,12 +174,12 @@ export function blitCachedSprite(
         const k1 = xs + len > aw ? aw - xs : len;
         const row = py * aw + xs;
         if (ignoreZ) {
-          for (let k = k0; k < k1; k++) { buf32[row + k] = px[off + k];             if (outlineWrites) outlineWrites[row + k]++; }
+          for (let k = k0; k < k1; k++) { buf32[row + k] = px[off + k];             if (outlineFlags) outlineFlags[row + k] = 0; }
         } else {
           for (let k = k0; k < k1; k++) {
             const d = baseDepth + dz[off + k];
             const di = row + k;
-            if (d > zBuf[di]) { zBuf[di] = d; buf32[di] = px[off + k]; idBuf[di] = 0; emiBuf[di] = 0; if (outlineWrites) outlineWrites[di]++; }
+            if (d > zBuf[di]) { zBuf[di] = d; buf32[di] = px[off + k]; idBuf[di] = 0; emiBuf[di] = 0; if (outlineFlags) outlineFlags[di] = 0; }
           }
         }
       }

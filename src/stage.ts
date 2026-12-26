@@ -1,6 +1,6 @@
 import { packRgba } from "./math.js";
 import type { CompositeStageOptions, Stage, StagePickResult } from "./types.js";
-import { noteOutlineWrite, outlineWritesOf, resetOutlineMarks } from "./raster.js";
+import { noteOutlineWrite, outlineFlagsOf, resetOutlineMarks } from "./raster.js";
 
 export function createStage(aw: number, ah: number): Stage {
   if (!Number.isInteger(aw) || !Number.isInteger(ah) || aw < 0 || ah < 0) {
@@ -138,7 +138,7 @@ export function compositeStage(
   const invS = 1 / scale;
   let dMinX = dst.aw, dMinY = dst.ah, dMaxX = -1, dMaxY = -1;
 
-  const outlineWrites = outlineWritesOf(dst);
+  const outlineFlags = outlineFlagsOf(dst);
   for (let py = y0; py <= y1; py++) {
     const sy = Math.min(src.ah - 1, Math.floor((py - oy) * invS));
     const sRow = sy * src.aw;
@@ -164,13 +164,13 @@ export function compositeStage(
       // Pixels without an ID can still have depth, such as a cached sprite or a VFX frame.
       if (wd < dst.zBuf[di] && (depthTest || (selfId !== 0 && curId === selfId))) continue;
       dst.buf32[di] = col;
-      if (outlineWrites) outlineWrites[di]++;
+      if (outlineFlags) outlineFlags[di] = 0;
       dst.emiBuf[di] = src.emiBuf[si];
       if (writeDepth) {
         // Drawn over something closer (depthTest off), the pixel is the actor's but keeps the closer depth.
         if (curId === 0 || wd >= dst.zBuf[di]) dst.zBuf[di] = wd;
         dst.idBuf[di] = selfId !== 0 ? selfId : sId;
-        if (outlineWrites) outlineWrites[di]++;
+        if (outlineFlags) outlineFlags[di] = 0;
       }
       if (px < dMinX) dMinX = px;
       if (px > dMaxX) dMaxX = px;

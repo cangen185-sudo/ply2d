@@ -117,6 +117,8 @@ export interface Stage {
   dirtyX1: number;
   dirtyY1: number;
   _dirtyAll: boolean;
+  /** Outline flags of this stage, set once the stage has been outlined. A later draw clears the flag it covers. */
+  _outlineFlags?: Uint8Array;
   markDirty(x0: number, y0: number, x1: number, y1: number): void;
   clear(bgCol?: number): void;
   clearFull(bgCol?: number): void;
