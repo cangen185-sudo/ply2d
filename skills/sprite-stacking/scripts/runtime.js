@@ -329,7 +329,6 @@ function rasterSlicePlane(stage, vol, M, bx, by, bz, partId, originX, originY, s
           const ndl = vNorm[ni] * llx + vNorm[ni + 1] * lly + vNorm[ni + 2] * llz;
           const band = ndl > 0.52 ? 3 : ndl > 0.12 ? 2 : ndl > -0.34 ? 1 : 0;
           buf32[idx] = celLut[vPal[sid] * 5 + band];
-          if (outlineFlags) outlineFlags[idx] = 0;
           idBuf[idx] = fullId;
           emiBuf[idx] = 0;
         }
@@ -345,7 +344,6 @@ function rasterSlicePlane(stage, vol, M, bx, by, bz, partId, originX, originY, s
           const pIdx = vPal[sid];
           if (md & 4) {
             buf32[idx] = celLut[pIdx * 5 + 4];
-            if (outlineFlags) outlineFlags[idx] = 0;
             emiBuf[idx] = 1;
             continue;
           }
@@ -600,9 +598,6 @@ function noteOutlineWrite(stage, i) {
   const flags = stage._outlineFlags;
   if (flags) flags[i] = 0;
 }
-function outlineFlagsOf(stage) {
-  return stage._outlineFlags;
-}
 function isOutlinePixel(stage, i) {
   const m = outlineMarks.get(stage);
   return !!m && m.flags[i] === 1 && stage.idBuf[i] === 0 && stage.buf32[i] === m.cols[i] && stage.zBuf[i] === m.depths[i];
@@ -618,13 +613,13 @@ function applyOutlines(stage, {
   isSpread = false
 } = {}) {
   const { aw, ah, buf32, zBuf, idBuf } = stage;
+  const full = !!stage._dirtyAll || stage.dirtyX0 === void 0;
+  if (!full && (stage.dirtyX0 > stage.dirtyX1 || stage.dirtyY0 > stage.dirtyY1)) return;
   let marks = outlineMarks.get(stage);
   if (!marks) {
     outlineMarks.set(stage, marks = { flags: new Uint8Array(aw * ah), cols: new Uint32Array(aw * ah), depths: new Float32Array(aw * ah) });
-    stage._outlineFlags = marks.flags;
   }
-  const full = !!stage._dirtyAll || stage.dirtyX0 === void 0;
-  if (!full && (stage.dirtyX0 > stage.dirtyX1 || stage.dirtyY0 > stage.dirtyY1)) return;
+  stage._outlineFlags = marks.flags;
   const y0 = full ? 1 : Math.max(1, stage.dirtyY0 - 1);
   const y1 = full ? ah - 2 : Math.min(ah - 2, stage.dirtyY1 + 1);
   const x0 = full ? 1 : Math.max(1, stage.dirtyX0 - 1);
@@ -1227,7 +1222,6 @@ function blitCachedSprite(stage, sp, x, y, baseDepth = 0, { ignoreZ = false } = 
   const { runCount, runs, px, dz } = sp;
   const inside = bx0 >= 0 && by0 >= 0 && bx1 < aw && by1 < ah;
   let off = 0;
-  const outlineFlags = outlineFlagsOf(stage);
   if (inside && ignoreZ) {
     for (let r = 0; r < runCount; r++) {
       const ro = r * 3;
@@ -1235,7 +1229,6 @@ function blitCachedSprite(stage, sp, x, y, baseDepth = 0, { ignoreZ = false } = 
       const len = runs[ro + 2];
       for (let k = 0; k < len; k++) {
         buf32[dst + k] = px[off + k];
-        if (outlineFlags) outlineFlags[dst + k] = 0;
       }
       off += len;
     }
@@ -1252,7 +1245,6 @@ function blitCachedSprite(stage, sp, x, y, baseDepth = 0, { ignoreZ = false } = 
           buf32[di] = px[off + k];
           idBuf[di] = 0;
           emiBuf[di] = 0;
-          if (outlineFlags) outlineFlags[di] = 0;
         }
       }
       off += len;
@@ -1269,7 +1261,6 @@ function blitCachedSprite(stage, sp, x, y, baseDepth = 0, { ignoreZ = false } = 
         if (ignoreZ) {
           for (let k = k0; k < k1; k++) {
             buf32[row + k] = px[off + k];
-            if (outlineFlags) outlineFlags[row + k] = 0;
           }
         } else {
           for (let k = k0; k < k1; k++) {
@@ -1280,7 +1271,6 @@ function blitCachedSprite(stage, sp, x, y, baseDepth = 0, { ignoreZ = false } = 
               buf32[di] = px[off + k];
               idBuf[di] = 0;
               emiBuf[di] = 0;
-              if (outlineFlags) outlineFlags[di] = 0;
             }
           }
         }

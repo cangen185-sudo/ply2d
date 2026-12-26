@@ -286,7 +286,6 @@ function rasterSlicePlane(
           const ndl = vNorm[ni] * llx + vNorm[ni + 1] * lly + vNorm[ni + 2] * llz;
           const band = ndl > 0.52 ? 3 : ndl > 0.12 ? 2 : ndl > -0.34 ? 1 : 0;
           buf32[idx] = celLut[vPal[sid] * 5 + band];
-          if (outlineFlags) outlineFlags[idx] = 0;
           idBuf[idx] = fullId;
           emiBuf[idx] = 0;
         }
@@ -302,7 +301,6 @@ function rasterSlicePlane(
           const pIdx = vPal[sid];
           if (md & 4) {
             buf32[idx] = celLut[pIdx * 5 + 4];
-            if (outlineFlags) outlineFlags[idx] = 0;
             emiBuf[idx] = 1;
             continue;
           }
@@ -520,13 +518,13 @@ export function applyOutlines(
   }: OutlineOptions = {},
 ): void {
   const { aw, ah, buf32, zBuf, idBuf } = stage;
+  const full = !!stage._dirtyAll || stage.dirtyX0 === undefined;
+  if (!full && (stage.dirtyX0 > stage.dirtyX1 || stage.dirtyY0 > stage.dirtyY1)) return;
   let marks = outlineMarks.get(stage);
   if (!marks) {
     outlineMarks.set(stage, (marks = { flags: new Uint8Array(aw * ah), cols: new Uint32Array(aw * ah), depths: new Float32Array(aw * ah) }));
-    stage._outlineFlags = marks.flags;
   }
-  const full = !!stage._dirtyAll || stage.dirtyX0 === undefined;
-  if (!full && (stage.dirtyX0 > stage.dirtyX1 || stage.dirtyY0 > stage.dirtyY1)) return;
+  stage._outlineFlags = marks.flags;
   const y0 = full ? 1 : Math.max(1, stage.dirtyY0 - 1);
   const y1 = full ? ah - 2 : Math.min(ah - 2, stage.dirtyY1 + 1);
   const x0 = full ? 1 : Math.max(1, stage.dirtyX0 - 1);
