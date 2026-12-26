@@ -488,14 +488,9 @@ export function outlineMarksOf(stage: Stage): Uint8Array | undefined {
  * Record that pixel i was drawn, so an outline mark left there earlier no longer counts.
  * Call after every write to a stage pixel outside clear, clearFull and applyOutlines.
  */
-let lastStage: Stage | undefined;
-let lastWrites: Uint32Array | undefined;
 export function noteOutlineWrite(stage: Stage, i: number): void {
-  if (stage !== lastStage) {
-    lastStage = stage;
-    lastWrites = outlineMarks.get(stage)?.writes;
-  }
-  if (lastWrites) lastWrites[i]++;
+  const m = outlineMarks.get(stage);
+  if (m) m.writes[i]++;
 }
 
 /** Per-pixel write counts of a stage, or undefined while nothing has outlined it. Look it up once per draw. */
@@ -533,7 +528,6 @@ export function applyOutlines(
   const { aw, ah, buf32, zBuf, idBuf } = stage;
   let marks = outlineMarks.get(stage);
   if (!marks) outlineMarks.set(stage, (marks = { flags: new Uint8Array(aw * ah), stamps: new Uint32Array(aw * ah), cols: new Uint32Array(aw * ah), depths: new Float32Array(aw * ah), writes: new Uint32Array(aw * ah) }));
-  if (stage === lastStage) lastWrites = marks.writes;
   const full = !!stage._dirtyAll || stage.dirtyX0 === undefined;
   if (!full && (stage.dirtyX0 > stage.dirtyX1 || stage.dirtyY0 > stage.dirtyY1)) return;
   const y0 = full ? 1 : Math.max(1, stage.dirtyY0 - 1);

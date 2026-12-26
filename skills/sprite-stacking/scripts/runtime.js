@@ -600,14 +600,12 @@ function drawProjectedShadow(stage, instances, {
   if (stage.markDirty) stage.markDirty(sMinX, sMinY, sMaxX, sMaxY);
 }
 var outlineMarks = /* @__PURE__ */ new WeakMap();
-var lastStage;
-var lastWrites;
 function noteOutlineWrite(stage, i) {
-  if (stage !== lastStage) {
-    lastStage = stage;
-    lastWrites = outlineMarks.get(stage)?.writes;
-  }
-  if (lastWrites) lastWrites[i]++;
+  const m = outlineMarks.get(stage);
+  if (m) m.writes[i]++;
+}
+function outlineWritesOf(stage) {
+  return outlineMarks.get(stage)?.writes;
 }
 function isOutlinePixel(stage, i) {
   const m = outlineMarks.get(stage);
@@ -626,7 +624,6 @@ function applyOutlines(stage, {
   const { aw, ah, buf32, zBuf, idBuf } = stage;
   let marks = outlineMarks.get(stage);
   if (!marks) outlineMarks.set(stage, marks = { flags: new Uint8Array(aw * ah), stamps: new Uint32Array(aw * ah), cols: new Uint32Array(aw * ah), depths: new Float32Array(aw * ah), writes: new Uint32Array(aw * ah) });
-  if (stage === lastStage) lastWrites = marks.writes;
   const full = !!stage._dirtyAll || stage.dirtyX0 === void 0;
   if (!full && (stage.dirtyX0 > stage.dirtyX1 || stage.dirtyY0 > stage.dirtyY1)) return;
   const y0 = full ? 1 : Math.max(1, stage.dirtyY0 - 1);
@@ -1232,6 +1229,7 @@ function blitCachedSprite(stage, sp, x, y, baseDepth = 0, { ignoreZ = false } = 
   const { runCount, runs, px, dz } = sp;
   const inside = bx0 >= 0 && by0 >= 0 && bx1 < aw && by1 < ah;
   let off = 0;
+  const outlineWrites = outlineWritesOf(stage);
   if (inside && ignoreZ) {
     for (let r = 0; r < runCount; r++) {
       const ro = r * 3;
@@ -1239,7 +1237,7 @@ function blitCachedSprite(stage, sp, x, y, baseDepth = 0, { ignoreZ = false } = 
       const len = runs[ro + 2];
       for (let k = 0; k < len; k++) {
         buf32[dst + k] = px[off + k];
-        noteOutlineWrite(stage, dst + k);
+        if (outlineWrites) outlineWrites[dst + k]++;
       }
       off += len;
     }
@@ -1256,7 +1254,7 @@ function blitCachedSprite(stage, sp, x, y, baseDepth = 0, { ignoreZ = false } = 
           buf32[di] = px[off + k];
           idBuf[di] = 0;
           emiBuf[di] = 0;
-          noteOutlineWrite(stage, di);
+          if (outlineWrites) outlineWrites[di]++;
         }
       }
       off += len;
@@ -1273,7 +1271,7 @@ function blitCachedSprite(stage, sp, x, y, baseDepth = 0, { ignoreZ = false } = 
         if (ignoreZ) {
           for (let k = k0; k < k1; k++) {
             buf32[row + k] = px[off + k];
-            noteOutlineWrite(stage, row + k);
+            if (outlineWrites) outlineWrites[row + k]++;
           }
         } else {
           for (let k = k0; k < k1; k++) {
@@ -1284,7 +1282,7 @@ function blitCachedSprite(stage, sp, x, y, baseDepth = 0, { ignoreZ = false } = 
               buf32[di] = px[off + k];
               idBuf[di] = 0;
               emiBuf[di] = 0;
-              noteOutlineWrite(stage, di);
+              if (outlineWrites) outlineWrites[di]++;
             }
           }
         }
