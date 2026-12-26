@@ -1,5 +1,6 @@
 import { packRgba } from "./math.js";
 import type { CompositeStageOptions, Stage, StagePickResult } from "./types.js";
+import { resetOutlineMarks } from "./raster.js";
 
 export function createStage(aw: number, ah: number): Stage {
   if (!Number.isInteger(aw) || !Number.isInteger(ah) || aw < 0 || ah < 0) {
@@ -35,6 +36,7 @@ export function createStage(aw: number, ah: number): Stage {
       if (iy1 > stage.dirtyY1) stage.dirtyY1 = iy1 >= ah ? ah - 1 : iy1;
     },
     clear(bgCol = packRgba(255, 255, 255)) {
+      resetOutlineMarks(stage);
       buf32.fill(bgCol);
       const dw = stage.dirtyX1 - stage.dirtyX0 + 1;
       const dh = stage.dirtyY1 - stage.dirtyY0 + 1;
@@ -60,6 +62,7 @@ export function createStage(aw: number, ah: number): Stage {
       stage._dirtyAll = false;
     },
     clearFull(bgCol = 0) {
+      resetOutlineMarks(stage);
       buf32.fill(bgCol);
       zBuf.fill(-1e9);
       idBuf.fill(0);
