@@ -1,4 +1,5 @@
 import { clamp, packRgba, wrapAngle } from "./math.js";
+import { noteOutlineWrite } from "./raster.js";
 import type { RgbaImage, Stage, Vec2, Vec3, VfxStrip, VfxStripSpec } from "./types.js";
 
 /**
@@ -73,6 +74,7 @@ export function blitVfxFrame(
       if (!ignoreZ) { zBuf[di] = depth; idBuf[di] = 0; }
       emiBuf[di] = 0;
       buf32[di] = fr.px32[si];
+      noteOutlineWrite(stage, di);
     }
   }
   if (stage.markDirty) stage.markDirty(x0, y0, x0 + outW - 1, y0 + outH - 1);
@@ -183,6 +185,7 @@ export function compositeFxZ(
         if (!ramp || ramp.length === 0) continue;
         const ri = Math.min(ramp.length - 1, Math.floor((val[i] / 255) * ramp.length));
         buf32[i] = ramp[ri] >>> 0;
+        noteOutlineWrite(stage, i);
         emiBuf[i] = 0;
         if (x < dMinX) dMinX = x;
         if (x > dMaxX) dMaxX = x;
@@ -196,6 +199,7 @@ export function compositeFxZ(
         if (y + 1 < ah && kind[i + aw] > 0) nz = Math.max(nz, z[i + aw]);
         if (nz > -Infinity && nz >= zBuf[i]) {
           buf32[i] = outlineCol >>> 0;
+          noteOutlineWrite(stage, i);
           emiBuf[i] = 0;
           if (x < dMinX) dMinX = x;
           if (x > dMaxX) dMaxX = x;

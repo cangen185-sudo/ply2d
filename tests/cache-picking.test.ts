@@ -85,3 +85,27 @@ it("picks a solid pixel drawn over an outline before the stage is baked", async 
   expect(scene.pick(17, 16)?.id).toBe("baked");
   expect(scene.pick(7, 16)).toBeNull();
 });
+
+it("picks pixels drawn over an outline in the outline colour itself", async () => {
+  const { bakeSpanSprite } = await import("../src/cache.js");
+  const { createStage } = await import("../src/stage.js");
+  const { applyOutlines } = await import("../src/raster.js");
+  const solid = packRgba(20, 210, 20);
+  const black = packRgba(0, 0, 0);
+  const scratch = createStage(16, 16);
+  scratch.clearFull(0);
+  scratch.setPixel(8, 8, solid, 1, 128);
+  applyOutlines(scratch, { outlineCol: black });
+  // Replace the outlines on both sides with nearer colour-only pixels of the same colour.
+  scratch.setPixel(9, 8, black, 2);
+  scratch.setPixel(7, 8, black, 2);
+  const sprite = bakeSpanSprite(scratch, 8, 8);
+  const cache = { steps: 1, get: () => sprite, clear() {}, stats: () => ({ hits: 0, misses: 0, steps: 1 }) };
+  const scene = createScene(32, 32, { outline: false, shadows: false });
+  scene.add({ id: "baked", cache });
+  scene.render();
+  expect(scene.stage.buf32[16 * 32 + 17]).toBe(black);
+  expect(scene.pick(17, 16)?.id).toBe("baked");
+  expect(scene.pick(15, 16)?.id).toBe("baked");
+  expect(scene.pick(16, 16)?.id).toBe("baked");
+});

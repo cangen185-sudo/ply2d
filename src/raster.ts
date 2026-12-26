@@ -269,8 +269,11 @@ function rasterSlicePlane(
           const sid = voxId[sBase + (uFp >> 16) * strideU + (vFp >> 16) * strideV];
           if (!sid) continue;
           zBuf[idx] = depth;
+          noteOutlineWrite(stage, idx);
           buf32[idx] = celLut[vPal[sid] * 5 + flatBand];
+          noteOutlineWrite(stage, idx);
           idBuf[idx] = fullId;
+          noteOutlineWrite(stage, idx);
           emiBuf[idx] = 0;
         }
       } else if (fastMatte) {
@@ -279,11 +282,14 @@ function rasterSlicePlane(
           const sid = voxId[sBase + (uFp >> 16) * strideU + (vFp >> 16) * strideV];
           if (!sid) continue;
           zBuf[idx] = depth;
+          noteOutlineWrite(stage, idx);
           const ni = sid * 3;
           const ndl = vNorm[ni] * llx + vNorm[ni + 1] * lly + vNorm[ni + 2] * llz;
           const band = ndl > 0.52 ? 3 : ndl > 0.12 ? 2 : ndl > -0.34 ? 1 : 0;
           buf32[idx] = celLut[vPal[sid] * 5 + band];
+          noteOutlineWrite(stage, idx);
           idBuf[idx] = fullId;
+          noteOutlineWrite(stage, idx);
           emiBuf[idx] = 0;
         }
       } else if (isDefaultShade && celLut !== null) {
@@ -292,11 +298,14 @@ function rasterSlicePlane(
           const sid = voxId[sBase + (uFp >> 16) * strideU + (vFp >> 16) * strideV];
           if (!sid) continue;
           zBuf[idx] = depth;
+          noteOutlineWrite(stage, idx);
           idBuf[idx] = fullId;
+          noteOutlineWrite(stage, idx);
           const md = vMeta ? vMeta[sid] : 0;
           const pIdx = vPal[sid];
           if (md & 4) {
             buf32[idx] = celLut[pIdx * 5 + 4];
+            noteOutlineWrite(stage, idx);
             emiBuf[idx] = 1;
             continue;
           }
@@ -318,6 +327,7 @@ function rasterSlicePlane(
           }
           if (spec === 0) {
             buf32[idx] = celLut[pIdx * 5 + band];
+            noteOutlineWrite(stage, idx);
           } else {
             const cel = band === 3 ? b3 : band === 2 ? b2 : band === 1 ? b1 : b0;
             const po = pIdx * 3;
@@ -325,6 +335,7 @@ function rasterSlicePlane(
             const gg = Math.min(255, Math.max(0, (palRgb[po + 1] * cel + spec * 0.98 + 0.5) | 0));
             const bb = Math.min(255, Math.max(0, (palRgb[po + 2] * cel + spec * 1.02 + 0.5) | 0));
             buf32[idx] = (0xff000000 | (bb << 16) | (gg << 8) | rr) >>> 0;
+            noteOutlineWrite(stage, idx);
           }
           emiBuf[idx] = 0;
         }
@@ -334,7 +345,9 @@ function rasterSlicePlane(
           const sid = voxId[sBase + (uFp >> 16) * strideU + (vFp >> 16) * strideV];
           if (!sid) continue;
           zBuf[idx] = depth;
+          noteOutlineWrite(stage, idx);
           idBuf[idx] = fullId;
+          noteOutlineWrite(stage, idx);
           const po = vPal[sid] * 3;
           let nx = 0, ny = 0, nz = 1;
           if (vNorm) { const ni = sid * 3; nx = vNorm[ni] * inv127; ny = vNorm[ni + 1] * inv127; nz = vNorm[ni + 2] * inv127; }
@@ -344,6 +357,7 @@ function rasterSlicePlane(
           const md = vMeta ? vMeta[sid] : 0;
           const ev = (md >> 2) & 1;
           buf32[idx] = shadeFn(palRgb[po], palRgb[po + 1], palRgb[po + 2], wnx, wny, wnz, md & 3, ev, light);
+          noteOutlineWrite(stage, idx);
           emiBuf[idx] = ev;
         }
       }
@@ -447,6 +461,7 @@ export function drawProjectedShadow(
       if (!v) continue;
       if (dither && BAYER4[bRow | (px & 3)] >= (v === 2 ? 12 : 8)) continue;
       buf32[row + px] = v === 2 ? nearCol : farCol;
+      noteOutlineWrite(stage, row + px);
     }
   }
   if (stage.markDirty) stage.markDirty(sMinX, sMinY, sMaxX, sMaxY);
@@ -454,8 +469,10 @@ export function drawProjectedShadow(
 
 interface OutlineMarks {
   flags: Uint8Array;
-  /** Colour applyOutlines wrote at each marked pixel, to notice a later overwrite. */
-  cols: Uint32Array;
+  /** Write count of each pixel when applyOutlines marked it. */
+  stamps: Uint32Array;
+  /** Counts writes to each pixel since the marks were created, to notice later overwrites. */
+  writes: Uint32Array;
 }
 const outlineMarks = new WeakMap<Stage, OutlineMarks>();
 
@@ -465,13 +482,21 @@ export function outlineMarksOf(stage: Stage): Uint8Array | undefined {
 }
 
 /**
- * Whether pixel i is still an outline written by applyOutlines. A mark goes stale when something
- * draws over that pixel afterwards without clearing the stage, so the pixel must also still be
- * unowned (id 0) and keep the outline colour.
+ * Record that pixel i was drawn, so an outline mark left there earlier no longer counts.
+ * Call after every write to a stage pixel outside clear, clearFull and applyOutlines.
+ */
+export function noteOutlineWrite(stage: Stage, i: number): void {
+  const m = outlineMarks.get(stage);
+  if (m) m.writes[i]++;
+}
+
+/**
+ * Whether pixel i is still an outline written by applyOutlines. A mark goes stale when anything
+ * draws over that pixel afterwards without clearing the stage, even in the same colour.
  */
 export function isOutlinePixel(stage: Stage, i: number): boolean {
   const m = outlineMarks.get(stage);
-  return !!m && m.flags[i] === 1 && stage.idBuf[i] === 0 && stage.buf32[i] === m.cols[i];
+  return !!m && m.flags[i] === 1 && m.stamps[i] === m.writes[i];
 }
 
 /** Forget earlier outline marks, for a stage that is about to be redrawn. */
@@ -491,7 +516,7 @@ export function applyOutlines(
 ): void {
   const { aw, ah, buf32, zBuf, idBuf } = stage;
   let marks = outlineMarks.get(stage);
-  if (!marks) outlineMarks.set(stage, (marks = { flags: new Uint8Array(aw * ah), cols: new Uint32Array(aw * ah) }));
+  if (!marks) outlineMarks.set(stage, (marks = { flags: new Uint8Array(aw * ah), stamps: new Uint32Array(aw * ah), writes: new Uint32Array(aw * ah) }));
   const full = !!stage._dirtyAll || stage.dirtyX0 === undefined;
   if (!full && (stage.dirtyX0 > stage.dirtyX1 || stage.dirtyY0 > stage.dirtyY1)) return;
   const y0 = full ? 1 : Math.max(1, stage.dirtyY0 - 1);
@@ -507,7 +532,7 @@ export function applyOutlines(
         if ((idBuf[i - 1] || idBuf[i + 1] || idBuf[i - aw] || idBuf[i + aw]) && buf32[i] !== outlineCol) {
           buf32[i] = outlineCol;
           marks.flags[i] = 1;
-          marks.cols[i] = outlineCol >>> 0;
+          marks.stamps[i] = marks.writes[i];
           if (x < oMinX) oMinX = x;
           if (x > oMaxX) oMaxX = x;
           if (y < oMinY) oMinY = y;
@@ -521,8 +546,10 @@ export function applyOutlines(
           (nb && (nb >> 7) !== pid && zBuf[i] - zBuf[i + aw] > creaseDepth)
         ) {
           buf32[i] = creaseCol;
+          noteOutlineWrite(stage, i);
         } else if (isSpread && nb && (nb >> 7) === pid && nb !== id && zBuf[i] > zBuf[i + aw]) {
           buf32[i] = sliceRimCol;
+          noteOutlineWrite(stage, i);
         }
       }
     }
@@ -574,8 +601,11 @@ export function drawDecal(
       const i = row + sx;
       if (depth > zBuf[i]) {
         zBuf[i] = depth;
+        noteOutlineWrite(stage, i);
         buf32[i] = col;
+        noteOutlineWrite(stage, i);
         idBuf[i] = rawId;
+        noteOutlineWrite(stage, i);
         emiBuf[i] = 0;
       }
     }
