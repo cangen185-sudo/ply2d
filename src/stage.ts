@@ -1,6 +1,5 @@
 import { packRgba } from "./math.js";
 import type { CompositeStageOptions, Stage, StagePickResult } from "./types.js";
-import { noteOutlineWrite, resetOutlineMarks } from "./raster.js";
 
 export function createStage(aw: number, ah: number): Stage {
   if (!Number.isInteger(aw) || !Number.isInteger(ah) || aw < 0 || ah < 0) {
@@ -36,7 +35,6 @@ export function createStage(aw: number, ah: number): Stage {
       if (iy1 > stage.dirtyY1) stage.dirtyY1 = iy1 >= ah ? ah - 1 : iy1;
     },
     clear(bgCol = packRgba(255, 255, 255)) {
-      resetOutlineMarks(stage);
       buf32.fill(bgCol);
       const dw = stage.dirtyX1 - stage.dirtyX0 + 1;
       const dh = stage.dirtyY1 - stage.dirtyY0 + 1;
@@ -62,7 +60,6 @@ export function createStage(aw: number, ah: number): Stage {
       stage._dirtyAll = false;
     },
     clearFull(bgCol = 0) {
-      resetOutlineMarks(stage);
       buf32.fill(bgCol);
       zBuf.fill(-1e9);
       idBuf.fill(0);
@@ -82,7 +79,6 @@ export function createStage(aw: number, ah: number): Stage {
       zBuf[i] = depth;
       buf32[i] = col >>> 0;
       idBuf[i] = rawId;
-      noteOutlineWrite(stage, i);
       emiBuf[i] = emissive ? 1 : 0;
       if (ix < stage.dirtyX0) stage.dirtyX0 = ix;
       if (ix > stage.dirtyX1) stage.dirtyX1 = ix;
@@ -136,7 +132,6 @@ export function compositeStage(
   const invS = 1 / scale;
   let dMinX = dst.aw, dMinY = dst.ah, dMaxX = -1, dMaxY = -1;
 
-  const outlineCols = dst._outlines?.cols;
   for (let py = y0; py <= y1; py++) {
     const sy = Math.min(src.ah - 1, Math.floor((py - oy) * invS));
     const sRow = sy * src.aw;
@@ -162,7 +157,6 @@ export function compositeStage(
       // Pixels without an ID can still have depth, such as a cached sprite or a VFX frame.
       if (wd < dst.zBuf[di] && (depthTest || (selfId !== 0 && curId === selfId))) continue;
       dst.buf32[di] = col;
-      if (outlineCols) outlineCols[di] = 0;
       dst.emiBuf[di] = src.emiBuf[si];
       if (writeDepth) {
         // Drawn over something closer (depthTest off), the pixel is the actor's but keeps the closer depth.

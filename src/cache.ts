@@ -1,5 +1,5 @@
 import { rotZXY } from "./math.js";
-import { applyOutlines, isOutlinePixel, drawProjectedShadow, drawVolumeInverse, makeLight } from "./raster.js";
+import { applyOutlines, drawProjectedShadow, drawVolumeInverse, makeLight } from "./raster.js";
 import { createStage } from "./stage.js";
 import type {
   Light,
@@ -16,7 +16,7 @@ import type {
  * Pack the non-transparent pixels of `stage` into tight contiguous horizontal spans
  * with relative depths so cached sprites still depth-interleave with other actors.
  */
-export function bakeSpanSprite(stage: Stage, anchorX: number, anchorY: number, baseDepth = 0): SpanSprite {
+export function bakeSpanSprite(stage: Stage, anchorX: number, anchorY: number, baseDepth = 0, beforeOutlines?: Uint32Array): SpanSprite {
   const { aw, ah, buf32, zBuf, idBuf } = stage;
   const ax = Math.round(anchorX), ay = Math.round(anchorY);
   const full = !!stage._dirtyAll || stage.dirtyX0 === undefined;
@@ -39,10 +39,10 @@ export function bakeSpanSprite(stage: Stage, anchorX: number, anchorY: number, b
       while (x <= x1 && (buf32[row + x] >>> 24) !== 0) {
         const i = row + x;
         pxL.push(buf32[i]);
+        // Transparent before the outline pass and opaque after it: the pass drew this pixel.
+        outlineL.push(beforeOutlines && beforeOutlines[i] >>> 24 === 0 ? 1 : 0);
         let z = zBuf[i];
-        const outline = idBuf[i] === 0 && z < -1e8;
-        outlineL.push(isOutlinePixel(stage, i) ? 1 : 0);
-        if (outline) {
+        if (idBuf[i] === 0 && z < -1e8) {
           let nz = -Infinity;
           if (x > 0 && idBuf[i - 1] !== 0 && zBuf[i - 1] > nz) nz = zBuf[i - 1];
           if (x + 1 < aw && idBuf[i + 1] !== 0 && zBuf[i + 1] > nz) nz = zBuf[i + 1];
@@ -108,9 +108,11 @@ export function createTurntableCache(
       scratch.clear(0);
       const qAngle = (bi * tau) / steps;
       renderFn(scratch, qAngle, anchorX, anchorY);
+      // ponytail: outlines of a sprite blitted into another cache stay pickable; carry flags through blits if that matters.
+      const beforeOutlines = outline ? scratch.buf32.slice() : undefined;
       if (outline) applyOutlines(scratch, outlineOpts);
       scratch._dirtyAll = true;
-      sp = bakeSpanSprite(scratch, anchorX, anchorY, 0);
+      sp = bakeSpanSprite(scratch, anchorX, anchorY, 0, beforeOutlines);
       slots[bi] = sp;
       return sp;
     },
@@ -140,31 +142,31 @@ export function blitCachedSprite(
   const bx0 = cx + sp.minDx, by0 = cy + sp.minDy, bx1 = cx + sp.maxDx, by1 = cy + sp.maxDy;
   if (sp.runCount === 0 || !(bx1 >= 0 && by1 >= 0 && bx0 < aw && by0 < ah)) return;
   const { runCount, runs, px, dz } = sp;
-  // Keep outline checks out of the inner loops unless this sprite can overwrite a mark.
-  const marks = stage._outlines;
-  const outlineCols = marks && bx1 >= marks.x0 && bx0 <= marks.x1 && by1 >= marks.y0 && by0 <= marks.y1
-    ? marks.cols : undefined;
-  const fast = !outlineCols && bx0 >= 0 && by0 >= 0 && bx1 < aw && by1 < ah;
-  const origin = cy * aw + cx;
+  const inside = bx0 >= 0 && by0 >= 0 && bx1 < aw && by1 < ah;
   let off = 0;
-  if (fast && ignoreZ) {
-    for (let ro = 0; ro < runCount * 3; ro += 3) {
-      const dst = origin + runs[ro] * aw + runs[ro + 1];
+  if (inside && ignoreZ) {
+    for (let r = 0; r < runCount; r++) {
+      const ro = r * 3;
+      const dst = (cy + runs[ro]) * aw + cx + runs[ro + 1];
       const len = runs[ro + 2];
       for (let k = 0; k < len; k++) buf32[dst + k] = px[off + k];
       off += len;
     }
-  } else if (fast) {
-    for (let ro = 0; ro < runCount * 3; ro += 3) {
-      const dst = origin + runs[ro] * aw + runs[ro + 1];
-      const end = off + runs[ro + 2];
-      for (let di = dst; off < end; off++, di++) {
-        const d = baseDepth + dz[off];
-        if (d > zBuf[di]) { zBuf[di] = d; buf32[di] = px[off]; idBuf[di] = 0; emiBuf[di] = 0; }
+  } else if (inside) {
+    for (let r = 0; r < runCount; r++) {
+      const ro = r * 3;
+      const dst = (cy + runs[ro]) * aw + cx + runs[ro + 1];
+      const len = runs[ro + 2];
+      for (let k = 0; k < len; k++) {
+        const d = baseDepth + dz[off + k];
+        const di = dst + k;
+        if (d > zBuf[di]) { zBuf[di] = d; buf32[di] = px[off + k]; idBuf[di] = 0; emiBuf[di] = 0; }
       }
+      off += len;
     }
   } else {
-    for (let ro = 0; ro < runCount * 3; ro += 3) {
+    for (let r = 0; r < runCount; r++) {
+      const ro = r * 3;
       const py = cy + runs[ro], len = runs[ro + 2];
       if (py >= 0 && py < ah) {
         const xs = cx + runs[ro + 1];
@@ -173,18 +175,11 @@ export function blitCachedSprite(
         const row = py * aw + xs;
         if (ignoreZ) {
           for (let k = k0; k < k1; k++) buf32[row + k] = px[off + k];
-          if (outlineCols && k0 < k1) outlineCols.fill(0, row + k0, row + k1);
         } else {
           for (let k = k0; k < k1; k++) {
             const d = baseDepth + dz[off + k];
             const di = row + k;
-            if (d > zBuf[di]) {
-              zBuf[di] = d;
-              buf32[di] = px[off + k];
-              idBuf[di] = 0;
-              emiBuf[di] = 0;
-              if (outlineCols) outlineCols[di] = 0;
-            }
+            if (d > zBuf[di]) { zBuf[di] = d; buf32[di] = px[off + k]; idBuf[di] = 0; emiBuf[di] = 0; }
           }
         }
       }

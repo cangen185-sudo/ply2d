@@ -117,15 +117,6 @@ export interface Stage {
   dirtyX1: number;
   dirtyY1: number;
   _dirtyAll: boolean;
-  /** Snapshots and inclusive bounds of outlines drawn since the last clear. */
-  _outlines?: {
-    cols: Uint32Array;
-    depths: Float32Array;
-    x0: number;
-    y0: number;
-    x1: number;
-    y1: number;
-  };
   markDirty(x0: number, y0: number, x1: number, y1: number): void;
   clear(bgCol?: number): void;
   clearFull(bgCol?: number): void;
@@ -212,7 +203,7 @@ export interface SpanSprite {
   runs: Int16Array | Int32Array;
   px: Uint32Array;
   dz: Float32Array;
-  /** 1 for an outline pixel, which is drawn but not pickable. Missing on sprites baked before this field existed. */
+  /** 1 for an outline pixel added by a turntable cache, which is drawn but not pickable. */
   outline?: Uint8Array;
   minDx: number;
   minDy: number;
