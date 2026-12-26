@@ -452,16 +452,31 @@ export function drawProjectedShadow(
   if (stage.markDirty) stage.markDirty(sMinX, sMinY, sMaxX, sMaxY);
 }
 
-const outlineMarks = new WeakMap<Stage, Uint8Array>();
+interface OutlineMarks {
+  flags: Uint8Array;
+  /** Colour applyOutlines wrote at each marked pixel, to notice a later overwrite. */
+  cols: Uint32Array;
+}
+const outlineMarks = new WeakMap<Stage, OutlineMarks>();
 
 /** Outline pixels written by applyOutlines on this stage since the marks were last reset, or undefined. */
 export function outlineMarksOf(stage: Stage): Uint8Array | undefined {
-  return outlineMarks.get(stage);
+  return outlineMarks.get(stage)?.flags;
+}
+
+/**
+ * Whether pixel i is still an outline written by applyOutlines. A mark goes stale when something
+ * draws over that pixel afterwards without clearing the stage, so the pixel must also still be
+ * unowned (id 0) and keep the outline colour.
+ */
+export function isOutlinePixel(stage: Stage, i: number): boolean {
+  const m = outlineMarks.get(stage);
+  return !!m && m.flags[i] === 1 && stage.idBuf[i] === 0 && stage.buf32[i] === m.cols[i];
 }
 
 /** Forget earlier outline marks, for a stage that is about to be redrawn. */
 export function resetOutlineMarks(stage: Stage): void {
-  outlineMarks.get(stage)?.fill(0);
+  outlineMarks.get(stage)?.flags.fill(0);
 }
 
 export function applyOutlines(
@@ -476,7 +491,7 @@ export function applyOutlines(
 ): void {
   const { aw, ah, buf32, zBuf, idBuf } = stage;
   let marks = outlineMarks.get(stage);
-  if (!marks) outlineMarks.set(stage, (marks = new Uint8Array(aw * ah)));
+  if (!marks) outlineMarks.set(stage, (marks = { flags: new Uint8Array(aw * ah), cols: new Uint32Array(aw * ah) }));
   const full = !!stage._dirtyAll || stage.dirtyX0 === undefined;
   if (!full && (stage.dirtyX0 > stage.dirtyX1 || stage.dirtyY0 > stage.dirtyY1)) return;
   const y0 = full ? 1 : Math.max(1, stage.dirtyY0 - 1);
@@ -491,7 +506,8 @@ export function applyOutlines(
       if (id === 0) {
         if ((idBuf[i - 1] || idBuf[i + 1] || idBuf[i - aw] || idBuf[i + aw]) && buf32[i] !== outlineCol) {
           buf32[i] = outlineCol;
-          marks[i] = 1;
+          marks.flags[i] = 1;
+          marks.cols[i] = outlineCol >>> 0;
           if (x < oMinX) oMinX = x;
           if (x > oMaxX) oMaxX = x;
           if (y < oMinY) oMinY = y;

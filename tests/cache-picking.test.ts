@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { createTurntableCache } from "../src/cache.js";
+import { blitCachedSprite, createTurntableCache } from "../src/cache.js";
 import { createVolume, packRgba } from "../src/index.js";
 import { createScene } from "../src/scene.js";
 
@@ -62,4 +62,26 @@ it("keeps colour-only cached pixels pickable and lets an outline hide the cached
   expect(scene.stage.buf32[15 * 32 + 16]).toBe(packRgba(22, 26, 32));
   expect(scene.pick(16, 15)).toBeNull();
   expect(scene.pick(16, 16)?.id).toBe("back");
+});
+
+it("picks a solid pixel drawn over an outline before the stage is baked", async () => {
+  const { bakeSpanSprite } = await import("../src/cache.js");
+  const { createStage } = await import("../src/stage.js");
+  const { applyOutlines } = await import("../src/raster.js");
+  const solid = packRgba(20, 210, 20);
+  const scratch = createStage(16, 16);
+  scratch.clearFull(0);
+  scratch.setPixel(8, 8, solid, 1, 128);
+  applyOutlines(scratch);
+  // (9, 8) is the outline just right of the solid. Draw a nearer solid over it.
+  scratch.setPixel(9, 8, solid, 2, 128);
+  const sprite = bakeSpanSprite(scratch, 8, 8);
+  // Hand the baked sprite to the scene as is, without baking it again.
+  const cache = { steps: 1, get: () => sprite, clear() {}, stats: () => ({ hits: 0, misses: 0, steps: 1 }) };
+  const scene = createScene(32, 32, { outline: false, shadows: false });
+  scene.add({ id: "baked", cache });
+  scene.render();
+  expect(scene.stage.buf32[16 * 32 + 17]).toBe(solid);
+  expect(scene.pick(17, 16)?.id).toBe("baked");
+  expect(scene.pick(7, 16)).toBeNull();
 });
